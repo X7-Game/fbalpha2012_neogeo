@@ -1349,6 +1349,8 @@ static void PCM2DecryptP()
 
 static void PCM2DecryptV(INT32 size, INT32 bit)
 {
+	if (NeoCacheHit())		// the cached samples are already decrypted
+		return;
 #ifndef WII_VM
 	for (INT32 i = 0; i < size / 2; i += (2 << bit)) {
 		UINT16 buffer[8];
@@ -1363,6 +1365,8 @@ static void PCM2DecryptV(INT32 size, INT32 bit)
 static void PCM2DecryptV2(const PCM2DecryptV2Info* const pInfo)
 {
 	// Decrypt V-ROMs
+	if (NeoCacheHit())		// the cached samples are already decrypted
+		return;
 #ifdef WII_VM
 	// the vrom file should already be decrypted.
 	return;
@@ -1531,6 +1535,8 @@ static void lans2004_sx_decode()
 
 static void lans2004_cx_decode(INT32 nLen)
 {
+	if (NeoCacheHit())		// the cached sprites are already decoded
+		return;
 #ifndef WII_VM
 	INT32 i, j, n;
 	for (i = 0; i < nLen; i+= 0x80) {
@@ -1545,6 +1551,8 @@ static void lans2004_cx_decode(INT32 nLen)
 
 static void DoPerm(INT32 g) // 0 - cthd2003, 1 - svcboot
 {
+	if (NeoCacheHit())		// the cached sprites are already decoded
+		return;
 #ifndef WII_VM
 	static INT32 idx[ 2 ][ 16 ] = {
 		{ 0, 1, 2, 3, 3, 4, 4, 5, 0, 1, 2, 3, 3, 4, 4, 5 }, // 0
@@ -7251,7 +7259,8 @@ static void kof2002bCallback()
 {
 	PCM2DecryptP();
 #ifndef WII_VM
-	kof2002b_gfx_decrypt(NeoSpriteROM[nNeoActiveSlot], 0x4000000);
+	if (!NeoCacheHit())
+		kof2002b_gfx_decrypt(NeoSpriteROM[nNeoActiveSlot], 0x4000000);
 	kof2002b_gfx_decrypt(NeoTextROM[nNeoActiveSlot], 0x020000);
 #endif
 }
@@ -8345,7 +8354,7 @@ static INT32 svcbootInit()
 
 	nRet = NeoPVCInit();
 #ifndef WII_VM
-	if (nRet == 0) {
+	if (nRet == 0 && !NeoCacheHit()) {
 		BurnByteswap(YM2610ADPCMAROM[nNeoActiveSlot], 0x1000000);
 	}
 #endif
@@ -8462,7 +8471,7 @@ static INT32 svcplusInit()
 
 	nRet = NeoInit();
 #ifndef WII_VM
-	if (nRet == 0) {
+	if (nRet == 0 && !NeoCacheHit()) {
 		BurnByteswap(YM2610ADPCMAROM[nNeoActiveSlot], 0x1000000);
 	}
 #endif
@@ -8533,7 +8542,7 @@ static INT32 svcplusaInit()
 
 	nRet = NeoInit();
 #ifndef WII_VM
-	if (nRet == 0) {
+	if (nRet == 0 && !NeoCacheHit()) {
 		BurnByteswap(YM2610ADPCMAROM[nNeoActiveSlot], 0x1000000);
 	}
 #endif
@@ -8620,7 +8629,7 @@ static INT32 svcsplusInit()
 
 	nRet = NeoPVCInit();
 #ifndef WII_VM
-	if (nRet == 0) {
+	if (nRet == 0 && !NeoCacheHit()) {
 		BurnByteswap(YM2610ADPCMAROM[nNeoActiveSlot], 0x1000000);
 	}
 #endif
@@ -8772,6 +8781,8 @@ static void samsho5b_sx_decode()
 
 static void samsho5b_vx_decode()
 {
+	if (NeoCacheHit())		// the cached samples are already decoded
+		return;
 #ifndef WII_VM
 	for (INT32 i = 0; i < 0x400000 * 4; i++)
 		YM2610ADPCMAROM[nNeoActiveSlot][i] = BITSWAP08(YM2610ADPCMAROM[nNeoActiveSlot][i], 0, 1, 5, 4, 3, 2, 6, 7);
@@ -11416,7 +11427,7 @@ static INT32 lans2004Init()
 
  	nRet = NeoInit();
 
-	if (nRet == 0) {
+	if (nRet == 0 && !NeoCacheHit()) {
 		for (INT32 i = 0; i < 0xa00000; i++)
 			YM2610ADPCMAROM[nNeoActiveSlot][i] = BITSWAP08(YM2610ADPCMAROM[nNeoActiveSlot][i], 0, 1, 5, 4, 3, 2, 6, 7);
 	}
@@ -12686,7 +12697,7 @@ static INT32 matrimblInit()
 
 	nRet = NeoInit();
 #ifndef WII_VM
-	if (nRet == 0) {
+	if (nRet == 0 && !NeoCacheHit()) {
 		BurnByteswap(YM2610ADPCMAROM[nNeoActiveSlot] + 0x400000, 0x400000);
 		BurnByteswap(YM2610ADPCMAROM[nNeoActiveSlot] + 0xc00000, 0x400000);
 	}

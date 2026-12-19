@@ -730,12 +730,21 @@ static INT32 LoadRoms(void)
    //	if (nSpriteSize[nNeoActiveSlot] > 0x4000000) {
    //		nSpriteSize[nNeoActiveSlot] = 0x5000000;
    //	}
+   // Big games keep their sprite and sample ROMs in a cache file
+   // (neo_romcache.cpp); NeoCacheHit(): the file already holds them, final
+   NeoCacheBegin(nSpriteSize[nNeoActiveSlot] < (nNeoTileMask[nNeoActiveSlot] << 7) ? ((nNeoTileMask[nNeoActiveSlot] + 1) << 7) : nSpriteSize[nNeoActiveSlot],
+                 pInfo->nADPCMANum ? nYM2610ADPCMASize[nNeoActiveSlot] : 0,
+                 pInfo->nADPCMBNum ? nYM2610ADPCMBSize[nNeoActiveSlot] : 0,
+                 nNeoTileMask[nNeoActiveSlot] + 1, nNeoTextROMSize[nNeoActiveSlot]);
+
 #ifdef WII_VM
    InitCache();
    if(!BurnUseCache)
 #endif
    {
-      NeoSpriteROM[nNeoActiveSlot] = (UINT8*)BurnMalloc(nSpriteSize[nNeoActiveSlot] < (nNeoTileMask[nNeoActiveSlot] << 7) ? ((nNeoTileMask[nNeoActiveSlot] + 1) << 7) : nSpriteSize[nNeoActiveSlot]);
+      NeoSpriteROM[nNeoActiveSlot] = NeoCacheSpriteROM();
+      if (NeoSpriteROM[nNeoActiveSlot] == NULL)
+         NeoSpriteROM[nNeoActiveSlot] = (UINT8*)BurnMalloc(nSpriteSize[nNeoActiveSlot] < (nNeoTileMask[nNeoActiveSlot] << 7) ? ((nNeoTileMask[nNeoActiveSlot] + 1) << 7) : nSpriteSize[nNeoActiveSlot]);
       if (NeoSpriteROM[nNeoActiveSlot] == NULL) {
          return 1;
       }
@@ -751,7 +760,13 @@ static INT32 LoadRoms(void)
       }
 
       // Load sprite data
-      NeoLoadSprites(pInfo->nSpriteOffset, pInfo->nSpriteNum, NeoSpriteROM[nNeoActiveSlot], nSpriteSize[nNeoActiveSlot]);
+      if (!NeoCacheHit()) {
+         NeoLoadSprites(pInfo->nSpriteOffset, pInfo->nSpriteNum, NeoSpriteROM[nNeoActiveSlot], nSpriteSize[nNeoActiveSlot]);
+      } else if (BurnDrvGetHardwareCode() & HARDWARE_SNK_CMC42) {
+         NeoCMC42Init();
+      } else if (BurnDrvGetHardwareCode() & HARDWARE_SNK_CMC50) {
+         NeoCMC50Init();
+      }
 
       NeoTextROM[nNeoActiveSlot] = (UINT8*)BurnMalloc(nNeoTextROMSize[nNeoActiveSlot]);
       if (NeoTextROM[nNeoActiveSlot] == NULL) {
@@ -828,7 +843,8 @@ static INT32 LoadRoms(void)
       NeoDecodeText(0, nNeoTextROMSize[nNeoActiveSlot], NeoTextROM[nNeoActiveSlot], NeoTextROM[nNeoActiveSlot]);
 
       // Decode sprite data
-      NeoDecodeSprites(NeoSpriteROM[nNeoActiveSlot], nSpriteSize[nNeoActiveSlot]);
+      if (!NeoCacheHit())
+         NeoDecodeSprites(NeoSpriteROM[nNeoActiveSlot], nSpriteSize[nNeoActiveSlot]);
    }
 
    if (pInfo->nADPCMANum) {
@@ -836,7 +852,9 @@ static INT32 LoadRoms(void)
       struct BurnRomInfo ri;
       UINT8* pADPCMData;
 
-      YM2610ADPCMAROM[nNeoActiveSlot]	= (UINT8*)BurnMalloc(nYM2610ADPCMASize[nNeoActiveSlot]);
+      YM2610ADPCMAROM[nNeoActiveSlot]	= NeoCacheADPCMAROM();
+      if (YM2610ADPCMAROM[nNeoActiveSlot] == NULL)
+         YM2610ADPCMAROM[nNeoActiveSlot]	= (UINT8*)BurnMalloc(nYM2610ADPCMASize[nNeoActiveSlot]);
       if (YM2610ADPCMAROM[nNeoActiveSlot] == NULL) {
 #ifdef WII_VM
          printf("Loading YM2610ADPCMAROM failed. Not enough memory! exiting...\r");
@@ -865,9 +883,10 @@ static INT32 LoadRoms(void)
 #ifdef WII_VM
       if(!BurnUseCache)
 #endif
+      if (!NeoCacheHit())
          NeoLoadADPCM(pInfo->nADPCMOffset, pInfo->nADPCMANum, pADPCMData);
 
-      if (BurnDrvGetHardwareCode() & HARDWARE_SNK_SWAPV) {
+      if ((BurnDrvGetHardwareCode() & HARDWARE_SNK_SWAPV) && !NeoCacheHit()) {
          for (INT32 i = 0; i < 0x00200000; i++) {
             UINT8 n = YM2610ADPCMAROM[nNeoActiveSlot][i];
             YM2610ADPCMAROM[nNeoActiveSlot][i] = YM2610ADPCMAROM[nNeoActiveSlot][0x00200000 + i];
@@ -878,7 +897,9 @@ static INT32 LoadRoms(void)
 
    if (pInfo->nADPCMBNum)
    {
-      YM2610ADPCMBROM[nNeoActiveSlot]	= (UINT8*)BurnMalloc(nYM2610ADPCMBSize[nNeoActiveSlot]);
+      YM2610ADPCMBROM[nNeoActiveSlot]	= NeoCacheADPCMBROM();
+      if (YM2610ADPCMBROM[nNeoActiveSlot] == NULL)
+         YM2610ADPCMBROM[nNeoActiveSlot]	= (UINT8*)BurnMalloc(nYM2610ADPCMBSize[nNeoActiveSlot]);
       if (YM2610ADPCMBROM[nNeoActiveSlot] == NULL)
       {
 #ifdef WII_VM
@@ -894,7 +915,8 @@ static INT32 LoadRoms(void)
       else
          NeoLoadADPCM(pInfo->nADPCMOffset + pInfo->nADPCMANum, pInfo->nADPCMBNum, YM2610ADPCMBROM[nNeoActiveSlot]);
 #else
-      NeoLoadADPCM(pInfo->nADPCMOffset + pInfo->nADPCMANum, pInfo->nADPCMBNum, YM2610ADPCMBROM[nNeoActiveSlot]);
+      if (!NeoCacheHit())
+         NeoLoadADPCM(pInfo->nADPCMOffset + pInfo->nADPCMANum, pInfo->nADPCMBNum, YM2610ADPCMBROM[nNeoActiveSlot]);
 #endif
    } else {
 #ifdef WII_VM
@@ -3881,6 +3903,7 @@ INT32 NeoExit()
 		VM_InvalidateAll();
 	}
 #endif
+		NeoCacheExit();			// unmaps the cached ROMs and clears their pointers
 
 		for (nNeoActiveSlot = 0; nNeoActiveSlot < MAX_SLOT; nNeoActiveSlot++) {
 

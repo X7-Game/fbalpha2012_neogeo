@@ -91,6 +91,9 @@ INT32 NeoLoadSprites(INT32 nOffset, INT32 nNum, UINT8* pDest, UINT32 nSpriteSize
 		if (pBuf1 == NULL)
 			return 1;
 
+		// a ROM cache being built gets the scattered writes sorted
+		NeoCacheScatterBegin(pDest, nSpriteSize);
+
 		if ((BurnDrvGetHardwareCode() & HARDWARE_PUBLIC_MASK) == HARDWARE_SNK_DEDICATED_PCB)
       {
 			pBuf2 = (UINT8*)BurnMalloc(nRomSize * 2);
@@ -153,6 +156,7 @@ INT32 NeoLoadSprites(INT32 nOffset, INT32 nNum, UINT8* pDest, UINT32 nSpriteSize
 			}
 		}
 
+		NeoCacheScatterEnd();
 		BurnFree(pBuf2);
 		BurnFree(pBuf1);
 	} else {

@@ -175,6 +175,8 @@ INT32 NeoInitSprites(INT32 nSlot)
 		}
 	}
 #else
+	// a complete ROM cache holds the table this loop makes
+	if (!NeoCacheTileAttrib(nSlot, NeoTileAttrib[nSlot], nNeoTileMask[nSlot] + 1, false))
 		for (INT32 i = 0; i < nNeoMaxTile[nSlot]; i++)
 		 {
 			bool bTransparent = true;
@@ -194,6 +196,7 @@ INT32 NeoInitSprites(INT32 nSlot)
 #endif
 	for (UINT32 i = nNeoMaxTile[nSlot]; i < nNeoTileMask[nSlot] + 1; i++)
 		NeoTileAttrib[nSlot][i] = 1;
+	NeoCacheTileAttrib(nSlot, NeoTileAttrib[nSlot], nNeoTileMask[nSlot] + 1, true);
 
 	NeoTileAttribActive = NeoTileAttrib[nSlot];
 	NeoSpriteROMActive  = NeoSpriteROM[nSlot];

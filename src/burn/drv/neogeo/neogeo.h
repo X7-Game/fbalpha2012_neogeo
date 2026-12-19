@@ -74,6 +74,30 @@ extern UINT8* NeoVectorActive;
 extern UINT8* NeoZ80ROMActive;
 
 extern UINT8* YM2610ADPCMAROM[MAX_SLOT];
+extern UINT8* YM2610ADPCMBROM[MAX_SLOT];
+
+// neo_romcache.cpp: sprite and sample ROMs kept in a file instead of memory
+enum { NEO_CACHE_OFF = 0, NEO_CACHE_BUILD, NEO_CACHE_HIT };
+extern char   szNeoCacheDir[1024];
+extern INT32  nNeoCacheSetting;
+extern UINT32 nNeoCacheExtraKey;
+extern INT32  nNeoCacheMode;
+INT32  NeoCacheBegin(UINT32 nSprite, UINT32 nADPCMA, UINT32 nADPCMB, UINT32 nAttrib, UINT32 nText);
+UINT8* NeoCacheSpriteROM();
+UINT8* NeoCacheADPCMAROM();
+UINT8* NeoCacheADPCMBROM();
+bool   NeoCacheTextPlayback(UINT8* pDest, INT32 nSize);
+void   NeoCacheTextRecord(const UINT8* pData, INT32 nSize);
+bool   NeoCacheTileAttrib(INT32 nSlot, UINT8* pAttrib, UINT32 nSize, bool bStore);
+void   NeoCacheFinish();
+void   NeoCacheExit();
+void   NeoCacheScatterBegin(UINT8* pDest, UINT32 nSize);
+bool   NeoCacheScatterTarget(const UINT8* pDest);
+void   NeoCacheScatterWord(UINT32 nWord, UINT32 nData);
+void   NeoCacheScatterEnd();
+// the cached ROMs are final: loading and fix-ups that write to them are skipped
+static inline bool NeoCacheHit() { return nNeoCacheMode == NEO_CACHE_HIT && nNeoActiveSlot == 0; }
+
 extern UINT8* Neo68KFix[MAX_SLOT];
 
 extern UINT32 nNeo68KROMBank;

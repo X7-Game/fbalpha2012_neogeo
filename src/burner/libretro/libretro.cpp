@@ -2,6 +2,7 @@
 #include "burner.h"
 
 #include <stdio.h>
+#include <sys/stat.h>
 #include <vector>
 #include <string>
 
@@ -15,6 +16,12 @@
 #define RETROPAD_MODERN		RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1)
 
 #define CORE_OPTION_NAME "fbalpha2012_neogeo"
+
+// neo_romcache.cpp: the biggest games' sprite and sample ROMs in a file
+extern char   szNeoCacheDir[1024];
+extern INT32  nNeoCacheSetting;
+extern UINT32 nNeoCacheExtraKey;
+void NeoCacheFinish();
 
 #if defined(_XBOX) || defined(_WIN32)
 char slash = '\\';
@@ -273,6 +280,19 @@ static const struct retro_core_option_definition option_fba_frameskip_threshold 
 };
 
 /* > Neo Geo core options */
+
+static const struct retro_core_option_definition option_fba_neogeo_rom_cache = {
+   CORE_OPTION_NAME "_neogeo_rom_cache",
+   "Neo Geo ROM Cache",
+   "Keep the graphics and sound ROMs of big games in a file in the save folder instead of in memory, so that games such as The King of Fighters '98 and later fit on devices with little RAM. The first launch of a game writes its file (as large as the game's ROMs, up to about 100 MB) and takes longer. 'large' does this for games with at least 60 MB of graphics and sound ROMs. Takes effect when a game is loaded.",
+   {
+      { "large",    NULL },
+      { "disabled", NULL },
+      { "all",      NULL },
+      { NULL, NULL },
+   },
+   "large"
+};
 
 static const struct retro_core_option_definition option_fba_neogeo_mode = {
    CORE_OPTION_NAME "_neogeo_mode",
@@ -871,6 +891,7 @@ static void set_environment()
    if (is_neogeo_game)
    {
       // Add the Neo Geo core options
+      options_system.push_back(&option_fba_neogeo_rom_cache);
       if (allow_neogeo_mode)
          options_system.push_back(&option_fba_neogeo_mode);
    }
@@ -1573,6 +1594,18 @@ static void check_variables(bool first_run)
                g_opt_neo_geo_mode = NEO_GEO_MODE_DIPSWITCH;
          }
       }
+   }
+
+   var.key             = option_fba_neogeo_rom_cache.key;
+   var.value           = NULL;
+   nNeoCacheSetting    = 1;
+
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+   {
+      if (strcmp(var.value, "disabled") == 0)
+         nNeoCacheSetting = 0;
+      else if (strcmp(var.value, "all") == 0)
+         nNeoCacheSetting = 2;
    }
 
    var.key             = option_fba_lowpass_filter.key;
@@ -2885,6 +2918,22 @@ static bool fba_init(unsigned driver, const char *game_zip_name)
    if (!open_archive())
       return false;
 
+   // a ROM cache made from other files is not used
+   nNeoCacheExtraKey = 0x811c9dc5;
+   for (unsigned z = 0; z < g_find_list_path.size(); z++)
+   {
+      struct stat st;
+      UINT32 v[2] = { 0, 0 };
+
+      if (stat(g_find_list_path[z].c_str(), &st) == 0)
+      {
+         v[0] = (UINT32)st.st_size;
+         v[1] = (UINT32)st.st_mtime;
+      }
+      for (unsigned b = 0; b < sizeof(v); b++)
+         nNeoCacheExtraKey = (nNeoCacheExtraKey ^ ((UINT8*)v)[b]) * 0x01000193;
+   }
+
    nBurnBpp = 2;
    nFMInterpolation = 3;
    nInterpolation = 1;
@@ -2893,7 +2942,8 @@ static bool fba_init(unsigned driver, const char *game_zip_name)
 
    InpDIPSWInit();
 
-   BurnDrvInit();
+   if (BurnDrvInit() == 0)
+      NeoCacheFinish();		// the ROM cache, if one was built, is complete
 
    char input_fs[1024];
    snprintf(input_fs, sizeof(input_fs), "%s%c%s.fs", g_save_dir, slash, BurnDrvGetTextA(DRV_NAME));
@@ -3009,6 +3059,8 @@ bool retro_load_game(const struct retro_game_info *info)
       strncpy(g_save_dir, g_rom_dir, sizeof(g_save_dir));
       log_cb(RETRO_LOG_ERROR, "Save dir not defined => use roms dir %s\n", g_save_dir);
    }
+
+   snprintf(szNeoCacheDir, sizeof(szNeoCacheDir), "%s%cfbalpha2012_neogeo_cache", g_save_dir, slash);
 
    // If system directory is defined use it, ...
    if (environ_cb(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &dir) && dir)

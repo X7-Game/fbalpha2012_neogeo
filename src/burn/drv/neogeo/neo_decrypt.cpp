@@ -448,6 +448,9 @@ const UINT8 kof2000_address_0_7_xor[256] =
 void NeoCMCExtractSData(UINT8* rom, UINT8* sdata, INT32 rom_size, INT32 sdata_size)
 {
 	INT32 i;
+	// a complete ROM cache holds no undecoded sprite data, but this result
+	if (NeoCacheTextPlayback(sdata, sdata_size))
+		return;
 	// the S data comes from the end fo the C data
 	if (sdata_size == 0x100000)
    {
@@ -466,6 +469,7 @@ void NeoCMCExtractSData(UINT8* rom, UINT8* sdata, INT32 rom_size, INT32 sdata_si
 		for (i = 0; i < sdata_size; i++)
 			sdata[i] = rom[(i & ~0x1F) + ((i & 7) << 2) + ((~i & 8) >> 2) + ((i & 0x10) >> 4)];
 	}
+	NeoCacheTextRecord(sdata, sdata_size);
 }
 
 inline static void cmc_xor(UINT8 *r0, UINT8 *r1,
@@ -497,6 +501,8 @@ inline static void cmc_xor(UINT8 *r0, UINT8 *r1,
 void NeoCMCDecrypt(INT32 extra_xor, UINT8* rom, UINT8* buf, INT32 offset, INT32 block_size, INT32 rom_size)
 {
 	INT32 clamp_size, rpos;
+	// a ROM cache being built takes the words sorted (neo_romcache.cpp)
+	const bool bSorted = NeoCacheScatterTarget(rom);
 
 	if (rom_size > 0x04000000) rom_size = 0x04000000;
 
@@ -534,7 +540,10 @@ void NeoCMCDecrypt(INT32 extra_xor, UINT8* rom, UINT8* buf, INT32 offset, INT32 
 
 		baser ^= extra_xor;
 
-		((UINT32*)rom)[baser] = ((UINT32*)buf)[rpos];
+		if (bSorted)
+			NeoCacheScatterWord(baser, ((UINT32*)buf)[rpos]);
+		else
+			((UINT32*)rom)[baser] = ((UINT32*)buf)[rpos];
 	}
 }
 
