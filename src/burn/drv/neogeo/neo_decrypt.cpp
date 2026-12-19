@@ -464,8 +464,9 @@ void NeoCMCExtractSData(UINT8* rom, UINT8* sdata, INT32 rom_size, INT32 sdata_si
 	}
    else
    {
-		// Normal data extraction
- 		rom += rom_size - sdata_size;
+		// Normal data extraction; a streamed cache build kept the undecoded end
+		UINT8* tail = NeoCacheRawSpriteTail(rom_size, sdata_size);
+ 		rom = tail ? tail : rom + rom_size - sdata_size;
 		for (i = 0; i < sdata_size; i++)
 			sdata[i] = rom[(i & ~0x1F) + ((i & 7) << 2) + ((~i & 8) >> 2) + ((i & 0x10) >> 4)];
 	}

@@ -733,6 +733,7 @@ static INT32 LoadRoms(void)
    // Big games keep their sprite and sample ROMs in a cache file
    // (neo_romcache.cpp); NeoCacheHit(): the file already holds them, final
    NeoCacheBegin(nSpriteSize[nNeoActiveSlot] < (nNeoTileMask[nNeoActiveSlot] << 7) ? ((nNeoTileMask[nNeoActiveSlot] + 1) << 7) : nSpriteSize[nNeoActiveSlot],
+                 nSpriteSize[nNeoActiveSlot],
                  pInfo->nADPCMANum ? nYM2610ADPCMASize[nNeoActiveSlot] : 0,
                  pInfo->nADPCMBNum ? nYM2610ADPCMBSize[nNeoActiveSlot] : 0,
                  nNeoTileMask[nNeoActiveSlot] + 1, nNeoTextROMSize[nNeoActiveSlot]);
@@ -762,6 +763,7 @@ static INT32 LoadRoms(void)
       // Load sprite data
       if (!NeoCacheHit()) {
          NeoLoadSprites(pInfo->nSpriteOffset, pInfo->nSpriteNum, NeoSpriteROM[nNeoActiveSlot], nSpriteSize[nNeoActiveSlot]);
+         NeoCacheMark("sprite ROMs in place");
       } else if (BurnDrvGetHardwareCode() & HARDWARE_SNK_CMC42) {
          NeoCMC42Init();
       } else if (BurnDrvGetHardwareCode() & HARDWARE_SNK_CMC50) {
@@ -843,8 +845,12 @@ static INT32 LoadRoms(void)
       NeoDecodeText(0, nNeoTextROMSize[nNeoActiveSlot], NeoTextROM[nNeoActiveSlot], NeoTextROM[nNeoActiveSlot]);
 
       // Decode sprite data
-      if (!NeoCacheHit())
+      NeoCacheMark("text, 68K and Z80 ROMs loaded");
+      if (!NeoCacheHit() && !NeoCacheSpritesDone()) {	// a streamed build decoded them
+         NeoCacheMapNow();
          NeoDecodeSprites(NeoSpriteROM[nNeoActiveSlot], nSpriteSize[nNeoActiveSlot]);
+      }
+      NeoCacheMark("sprites decoded");
    }
 
    if (pInfo->nADPCMANum) {
@@ -926,6 +932,8 @@ static INT32 LoadRoms(void)
       YM2610ADPCMBROM[nNeoActiveSlot] = YM2610ADPCMAROM[nNeoActiveSlot];
       nYM2610ADPCMBSize[nNeoActiveSlot] = nYM2610ADPCMASize[nNeoActiveSlot];
    }
+   NeoCacheMapNow();		// a streamed build is in the file now
+   NeoCacheMark("sample ROMs loaded");
    return 0;
 }
 

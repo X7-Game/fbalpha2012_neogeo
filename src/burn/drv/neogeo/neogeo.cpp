@@ -92,7 +92,7 @@ INT32 NeoLoadSprites(INT32 nOffset, INT32 nNum, UINT8* pDest, UINT32 nSpriteSize
 			return 1;
 
 		// a ROM cache being built gets the scattered writes sorted
-		NeoCacheScatterBegin(pDest, nSpriteSize);
+		NeoCacheScatterBegin(pDest, nSpriteSize, nRomSize);
 
 		if ((BurnDrvGetHardwareCode() & HARDWARE_PUBLIC_MASK) == HARDWARE_SNK_DEDICATED_PCB)
       {
@@ -156,7 +156,9 @@ INT32 NeoLoadSprites(INT32 nOffset, INT32 nNum, UINT8* pDest, UINT32 nSpriteSize
 			}
 		}
 
-		NeoCacheScatterEnd();
+		// a streamed cache build has the sprite ROM decoded and written now
+		if (NeoCacheScatterEnd())
+			NeoCacheSpritesStreamed();
 		BurnFree(pBuf2);
 		BurnFree(pBuf1);
 	} else {
@@ -172,12 +174,39 @@ INT32 NeoLoadSprites(INT32 nOffset, INT32 nNum, UINT8* pDest, UINT32 nSpriteSize
 			}
 		}
 	
+		// A streamed cache build (NeoCacheSpriteData()) gets each pair, or four,
+		// of ROMs loaded in memory and then written to the file in one go. It
+		// needs ROMs of one size, so each piece starts where the last ended.
+		UINT8* pStage = NULL;
+		UINT32 nStage = 0;
+		if (NeoCacheStreaming(pDest)) {
+			bool bSame = true;
+			BurnDrvGetRomInfo(&ri, nOffset);
+			nStage = ri.nLen * ((BurnDrvGetHardwareCode() & HARDWARE_SNK_SPRITE32) ? 4 : 2);
+			for (INT32 i = 1; i < nNum; i++) {
+				struct BurnRomInfo rj;
+				rj.nLen = 0;
+				BurnDrvGetRomInfo(&rj, nOffset + i);
+				if (rj.nLen != ri.nLen)
+					bSame = false;
+			}
+			if (bSame && nStage)
+				pStage = (UINT8*)BurnMalloc(nStage);
+			if (!pStage)	// loaded in place after all
+				NeoCacheMapNow();
+		}
+
 		if (BurnDrvGetHardwareCode() & HARDWARE_SNK_SPRITE32) {
 			for (INT32 i = 0; i < (nNum >> 2); i++) {
-				BurnLoadRom(pDest + nSpriteSize + 0, nOffset + 0 + (i << 2), 4);
-				BurnLoadRom(pDest + nSpriteSize + 2, nOffset + 1 + (i << 2), 4);
-				BurnLoadRom(pDest + nSpriteSize + 1, nOffset + 2 + (i << 2), 4);
-				BurnLoadRom(pDest + nSpriteSize + 3, nOffset + 3 + (i << 2), 4);
+				UINT8* pLoad = pStage ? pStage : pDest + nSpriteSize;
+				if (pStage)
+					memset(pStage, 0, nStage);
+				BurnLoadRom(pLoad + 0, nOffset + 0 + (i << 2), 4);
+				BurnLoadRom(pLoad + 2, nOffset + 1 + (i << 2), 4);
+				BurnLoadRom(pLoad + 1, nOffset + 2 + (i << 2), 4);
+				BurnLoadRom(pLoad + 3, nOffset + 3 + (i << 2), 4);
+				if (pStage)
+					NeoCacheSpriteData(pStage, nSpriteSize, nStage);
 
 				BurnDrvGetRomInfo(&ri, nOffset + (i << 2));
 
@@ -189,8 +218,13 @@ INT32 NeoLoadSprites(INT32 nOffset, INT32 nNum, UINT8* pDest, UINT32 nSpriteSize
 			}
 		} else {
 			for (INT32 i = 0; i < (nNum >> 1); i++) {
-				BurnLoadRom(pDest + nSpriteSize + 0, nOffset + (i << 1), 2);
-				BurnLoadRom(pDest + nSpriteSize + 1, nOffset + 1 + (i << 1), 2);
+				UINT8* pLoad = pStage ? pStage : pDest + nSpriteSize;
+				if (pStage)
+					memset(pStage, 0, nStage);
+				BurnLoadRom(pLoad + 0, nOffset + (i << 1), 2);
+				BurnLoadRom(pLoad + 1, nOffset + 1 + (i << 1), 2);
+				if (pStage)
+					NeoCacheSpriteData(pStage, nSpriteSize, nStage);
 
 				BurnDrvGetRomInfo(&ri, nOffset + (i << 1));
 
@@ -200,6 +234,11 @@ INT32 NeoLoadSprites(INT32 nOffset, INT32 nNum, UINT8* pDest, UINT32 nSpriteSize
 					nSpriteSize += ri.nLen << 1;
 				}
 			}
+		}
+
+		if (pStage) {
+			NeoCacheSpritesStreamed();
+			BurnFree(pStage);
 		}
 	}
 
@@ -229,6 +268,40 @@ INT32 NeoLoadSprites(INT32 nOffset, INT32 nNum, UINT8* pDest, UINT32 nSpriteSize
 // ----------------------------------------------------------------------------
 // Graphics decoding for MVS/AES
 
+// the tiles of [pData, pData + nSize), bit planes to 4-bit pixels in place.
+// A row of 8 pixels has one byte in each of the 4 bit planes; NeoSpreadBits[]
+// puts bit x of a byte at bit 4x, so a row is 4 table lookups.
+static UINT32 NeoSpreadBits[256];
+
+void NeoDecodeSpriteTiles(UINT8* pData, INT32 nSize)
+{
+	UINT8* pEnd = pData + nSize;
+
+	if (NeoSpreadBits[255] == 0) {
+		for (INT32 b = 0; b < 256; b++) {
+			UINT32 n = 0;
+			for (INT32 x = 0; x < 8; x++)
+				n |= ((b >> x) & 1) << (x << 2);
+			NeoSpreadBits[b] = n;
+		}
+	}
+
+	for (UINT8* pTile = pData; pTile < pEnd; pTile += 128) {
+		UINT32 data[32];
+
+		for (INT32 y = 0; y < 16; y++) {
+			const UINT8* r = pTile + (y << 2);
+
+			data[(y << 1) + 0] = (NeoSpreadBits[r[67]] << 3) | (NeoSpreadBits[r[65]] << 2) |
+			                     (NeoSpreadBits[r[66]] << 1) |  NeoSpreadBits[r[64]];
+			data[(y << 1) + 1] = (NeoSpreadBits[r[ 3]] << 3) | (NeoSpreadBits[r[ 1]] << 2) |
+			                     (NeoSpreadBits[r[ 2]] << 1) |  NeoSpreadBits[r[ 0]];
+		}
+		for (INT32 n = 0; n < 32; n++)
+			((UINT32*)pTile)[n] = data[n];
+	}
+}
+
 void NeoDecodeSprites(UINT8* pDest, INT32 nSize)
 {
 	for (INT32 i = 0; i < 8; i++) {
@@ -242,39 +315,7 @@ void NeoDecodeSprites(UINT8* pDest, INT32 nSize)
 		BurnUpdateProgress(1.0 / nStep, i ? NULL : _T("Preprocessing graphics..."), 0);
 
 		// Pre-process the sprite graphics
-		for (UINT8* pTile = pStart; pTile < pEnd; pTile += 128)
-      {
-         UINT32 data[32];
-
-         for (INT32 y = 0; y < 16; y++)
-         {
-            UINT32 n = 0;
-            for (INT32 x = 0; x < 8; x++)
-            {
-               UINT32 m = ((pTile[67 + (y << 2)] >> x) & 1) << 3;
-               m |= ((pTile[65 + (y << 2)] >> x) & 1) << 2;
-               m |= ((pTile[66 + (y << 2)] >> x) & 1) << 1;
-               m |= ((pTile[64 + (y << 2)] >> x) & 1) << 0;
-
-               n |= m << (x << 2);
-            }
-            data[(y << 1) + 0] = n;
-
-            n = 0;
-            for (INT32 x = 0; x < 8; x++)
-            {
-               UINT32 m = ((pTile[3 + (y << 2)] >> x) & 1) << 3;
-               m |= ((pTile[1 + (y << 2)] >> x) & 1) << 2;
-               m |= ((pTile[2 + (y << 2)] >> x) & 1) << 1;
-               m |= ((pTile[0 + (y << 2)] >> x) & 1) << 0;
-
-               n |= m << (x << 2);
-            }
-            data[(y << 1) + 1] = n;
-         }
-         for (INT32 n = 0; n < 32; n++)
-            ((UINT32*)pTile)[n] = data[n];
-      }
+		NeoDecodeSpriteTiles(pStart, pEnd - pStart);
 	}
 }
 
@@ -330,7 +371,7 @@ INT32 NeoLoadADPCM(INT32 nOffset, INT32 nNum, UINT8* pDest)
 	BurnDrvGetRomInfo(&ri, nOffset);
 
 	for (INT32 i = 0; i < nNum; i++)
-		BurnLoadRom(pDest + ri.nLen * i, nOffset + i, 1);
+		NeoCacheLoadRom(pDest + ri.nLen * i, nOffset + i);	// BurnLoadRom(..., 1)
 	return 0;
 }
 

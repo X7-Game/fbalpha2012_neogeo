@@ -46,6 +46,7 @@ INT32 NeoLoadSprites(INT32 nOffset, INT32 nNum, UINT8* pDest, UINT32 nSpriteSize
 INT32 NeoLoadADPCM(INT32 nOffset, INT32 nNum, UINT8* pDest);
 
 void NeoDecodeSprites(UINT8* pDest, INT32 nSize);
+void NeoDecodeSpriteTiles(UINT8* pData, INT32 nSize);
 #ifdef WANT_NEOGEOCD
 void NeoDecodeSpritesCD(UINT8* pData, UINT8* pDest, INT32 nSize);
 #endif
@@ -82,19 +83,27 @@ extern char   szNeoCacheDir[1024];
 extern INT32  nNeoCacheSetting;
 extern UINT32 nNeoCacheExtraKey;
 extern INT32  nNeoCacheMode;
-INT32  NeoCacheBegin(UINT32 nSprite, UINT32 nADPCMA, UINT32 nADPCMB, UINT32 nAttrib, UINT32 nText);
+INT32  NeoCacheBegin(UINT32 nSprite, UINT32 nSpriteBytes, UINT32 nADPCMA, UINT32 nADPCMB, UINT32 nAttrib, UINT32 nText);
 UINT8* NeoCacheSpriteROM();
 UINT8* NeoCacheADPCMAROM();
 UINT8* NeoCacheADPCMBROM();
+bool   NeoCacheStreaming(const UINT8* pDest);
+void   NeoCacheSpriteData(UINT8* pData, UINT32 nOffset, UINT32 nSize);
+void   NeoCacheSpritesStreamed();
+bool   NeoCacheSpritesDone();
+UINT8* NeoCacheRawSpriteTail(INT32 nRomSize, INT32 nTextSize);
+INT32  NeoCacheLoadRom(UINT8* pDest, INT32 nIndex);
 bool   NeoCacheTextPlayback(UINT8* pDest, INT32 nSize);
 void   NeoCacheTextRecord(const UINT8* pData, INT32 nSize);
 bool   NeoCacheTileAttrib(INT32 nSlot, UINT8* pAttrib, UINT32 nSize, bool bStore);
 void   NeoCacheFinish();
 void   NeoCacheExit();
-void   NeoCacheScatterBegin(UINT8* pDest, UINT32 nSize);
+void   NeoCacheScatterBegin(UINT8* pDest, UINT32 nSize, UINT32 nLoadCopy);
+void   NeoCacheMapNow();
 bool   NeoCacheScatterTarget(const UINT8* pDest);
 void   NeoCacheScatterWord(UINT32 nWord, UINT32 nData);
-void   NeoCacheScatterEnd();
+bool   NeoCacheScatterEnd();
+void   NeoCacheMark(const char* szWhat);
 // the cached ROMs are final: loading and fix-ups that write to them are skipped
 static inline bool NeoCacheHit() { return nNeoCacheMode == NEO_CACHE_HIT && nNeoActiveSlot == 0; }
 

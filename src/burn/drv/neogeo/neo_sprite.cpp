@@ -197,6 +197,7 @@ INT32 NeoInitSprites(INT32 nSlot)
 	for (UINT32 i = nNeoMaxTile[nSlot]; i < nNeoTileMask[nSlot] + 1; i++)
 		NeoTileAttrib[nSlot][i] = 1;
 	NeoCacheTileAttrib(nSlot, NeoTileAttrib[nSlot], nNeoTileMask[nSlot] + 1, true);
+	NeoCacheMark("tile table made");
 
 	NeoTileAttribActive = NeoTileAttrib[nSlot];
 	NeoSpriteROMActive  = NeoSpriteROM[nSlot];
